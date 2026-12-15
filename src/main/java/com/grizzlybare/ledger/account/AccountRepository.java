@@ -35,6 +35,11 @@ public class AccountRepository {
                 MAPPER, ownerId);
     }
 
+    public List<Account> searchByName(String query) {
+        String sql = "SELECT id, owner_id, name, balance FROM accounts WHERE name LIKE '%" + query + "%' ORDER BY id";
+        return jdbc.query(sql, MAPPER);
+    }
+
     public void updateBalance(long id, BigDecimal balance) {
         jdbc.update("UPDATE accounts SET balance = ? WHERE id = ?", balance, id);
     }

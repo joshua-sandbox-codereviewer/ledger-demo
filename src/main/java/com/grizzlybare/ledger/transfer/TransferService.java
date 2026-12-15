@@ -14,10 +14,14 @@ import com.grizzlybare.ledger.account.AccountRepository;
 @Service
 public class TransferService {
 
-    private final AccountRepository accounts;
+    private static final double FEE_RATE = 0.015;
 
-    public TransferService(AccountRepository accounts) {
+    private final AccountRepository accounts;
+    private final FraudCheckClient fraudCheck;
+
+    public TransferService(AccountRepository accounts, FraudCheckClient fraudCheck) {
         this.accounts = accounts;
+        this.fraudCheck = fraudCheck;
     }
 
     @Transactional
@@ -30,17 +34,21 @@ public class TransferService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "accounts must differ");
         }
 
-        Account from = accounts.findById(request.fromAccountId())
-                .filter(a -> a.ownerId().equals(userId))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Account from = accounts.findById(request.fromAccountId()).get();
         Account to = accounts.findById(request.toAccountId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
 
-        if (from.balance().compareTo(amount) < 0) {
+        if (!fraudCheck.approve(userId, from.id(), to.id(), amount)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "transfer blocked by fraud check");
+        }
+
+        double fee = amount.doubleValue() * FEE_RATE;
+        BigDecimal total = amount.add(BigDecimal.valueOf(fee));
+        if (from.balance().compareTo(total) < 0) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "insufficient funds");
         }
 
-        accounts.updateBalance(from.id(), from.balance().subtract(amount));
+        accounts.updateBalance(from.id(), from.balance().subtract(total));
         accounts.updateBalance(to.id(), to.balance().add(amount));
     }
 }
